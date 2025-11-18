@@ -11,6 +11,7 @@
 # Imports
 import logging
 import os
+import threading
 from json import dump, load
 from time import perf_counter, ctime, time
 
@@ -19,6 +20,12 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow, QLabel, QFileDialog, \
     QListWidget, QMenu, QWidget, QGridLayout, QHBoxLayout, QScrollArea
+
+# Matplotlib imports
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+import matplotlib.pyplot as plt
+from matplotlib.patches import Wedge
 
 # Projects Libraries
 import FF_Additional_UI
@@ -37,6 +44,7 @@ class SearchWindow:
         # Setting search_path and matched_list to a local variable
         self.search_path = search_path
         self.matched_list = matched_list.copy()
+        self.original_matched_list = self.matched_list.copy()  # Save original list
         del matched_list
 
         # Saves Time
@@ -87,6 +95,32 @@ class SearchWindow:
         objects_text.setFont(FF_Additional_UI.BOLD_QT_FONT)
         # Displaying
         self.Search_Results_Layout.addWidget(objects_text, 0, 2)
+
+        # ------------------- Visual Dashboard -------------------
+        # Create dashboard widget
+        self.dashboard_widget = QWidget(self.Search_Results_Window)
+        self.dashboard_layout = QGridLayout(self.dashboard_widget)
+        self.Search_Results_Layout.addWidget(self.dashboard_widget, 1, 6, 9, 3)
+        
+        # Dashboard title
+        dashboard_title = QLabel(self.dashboard_widget)
+        dashboard_title.setText("File Type Statistics")
+        dashboard_title.setFont(FF_Additional_UI.BOLD_QT_FONT)
+        self.dashboard_layout.addWidget(dashboard_title, 0, 0, alignment=Qt.AlignmentFlag.AlignCenter)
+        
+        # Create matplotlib figure and canvas
+        self.figure = Figure(figsize=(5, 5), dpi=100)
+        self.canvas = FigureCanvas(self.figure)
+        self.dashboard_layout.addWidget(self.canvas, 1, 0)
+        
+        # Initialize file type data
+        self.file_type_data = self.calculate_file_type_stats()
+        
+        # Draw initial pie chart
+        self.draw_pie_chart()
+        
+        # Connect click event
+        self.canvas.mpl_connect('pick_event', self.on_pie_click)
 
         '''Creating a QScrollArea in which the QListWidget is put. This is because QListWidget.setUniformItemSizes(True)
         allows for insane speed gains (up to 100x), but it makes all item the same size (if they are too long it will
@@ -176,6 +210,14 @@ class SearchWindow:
             cache_file_path=cache_file_path,
             bottom_layout=self.Bottom_Layout)
 
+        # Reset button
+        self.reset_button = menu_bar.generate_button(
+            "重置", self.reset_filter, 
+            icon=os.path.join(FF_Files.ASSETS_FOLDER, "Find_button_img_small.png"))
+        self.reset_button.setMaximumSize(100, 30)
+        self.reset_button.setToolTip("恢复完整搜索结果")
+        self.dashboard_layout.addWidget(self.reset_button, 2, 0, alignment=Qt.AlignmentFlag.AlignCenter)
+
         # Debug
         logging.info("Finished Setting up menu-bar")
 
@@ -246,6 +288,67 @@ class SearchWindow:
         # Add to Layout
         self.Search_Results_Layout.addWidget(compare_button, 0, 3)
 
+        # Export to Excel Button
+        def export_to_excel():
+            # Debug
+            logging.info("Exporting search results to Excel...")
+            
+            # Show file save dialog
+            save_dialog = QFileDialog.getSaveFileName(
+                self.Search_Results_Window, "Export to Excel",
+                FF_Files.USER_FOLDER, "Excel Files (*.xlsx)"
+            )
+            
+            if save_dialog[0] == "":
+                return
+            
+            save_file = os.path.normpath(save_dialog[0])
+            # Ensure the file has the correct extension
+            if not save_file.endswith(".xlsx"):
+                save_file += ".xlsx"
+            
+            # Start a new thread to avoid blocking the UI
+            def export_thread():
+                import pandas as pd
+                from FF_Files import get_file_size, conv_file_size
+                from time import ctime
+                
+                # Prepare data for Excel
+                data = []
+                for file_path in self.matched_list:
+                    if os.path.isfile(file_path):
+                        filename = os.path.basename(file_path)
+                        size_bytes = get_file_size(file_path)
+                        size = conv_file_size(size_bytes)
+                        mod_time = ctime(os.path.getmtime(file_path))
+                        data.append([filename, file_path, size, mod_time])
+                
+                # Create DataFrame
+                df = pd.DataFrame(data, columns=["文件名", "绝对路径", "文件大小", "修改时间"])
+                
+                # Export to Excel
+                df.to_excel(save_file, index=False)
+                
+                # Show completion message
+                FF_Additional_UI.PopUps.show_info_messagebox(
+                    "导出完成", f"搜索结果已成功导出到\n{save_file}",
+                    self.Search_Results_Window
+                )
+            
+            # Start the export thread
+            threading.Thread(target=export_thread, daemon=True).start()
+        
+        export_button = menu_bar.generate_button(
+            None, export_to_excel, icon=os.path.join(FF_Files.ASSETS_FOLDER, "Find_button_img_small.png"))
+        # Icon size
+        export_button.setIconSize(QSize(50, 50))
+        # Resize
+        export_button.setMaximumSize(50, 50)
+        # Tooltip
+        export_button.setToolTip("Export search results to Excel file..")
+        # Add to Layout
+        self.Search_Results_Layout.addWidget(export_button, 0, 4)
+
         # Duplicated Button
         duplicated_button = menu_bar.generate_button(
             None,
@@ -302,6 +405,152 @@ class SearchWindow:
         self.result_listbox.itemDoubleClicked.connect(menu_bar.double_clicking_item)
         # Mark the files that need to be marked
         menu_bar.mark_marked_files()
+        
+    def calculate_file_type_stats(self):
+        """Calculate file type statistics from matched_list"""
+        file_type_counts = {}
+        
+        # File type mapping for friendly names
+        file_type_map = {
+            ".jpg": "图片", ".jpeg": "图片", ".png": "图片", ".gif": "图片",
+            ".pdf": "PDF", ".docx": "Word", ".doc": "Word",
+            ".xlsx": "Excel", ".xls": "Excel",
+            ".ppt": "PPT", ".pptx": "PPT",
+            ".txt": "文本", ".md": "Markdown", ".rtf": "Rich Text",
+            ".py": "Python", ".java": "Java", ".cpp": "C++", ".c": "C", ".js": "JavaScript",
+            ".html": "HTML", ".css": "CSS",
+            ".zip": "压缩文件", ".rar": "压缩文件", ".7z": "压缩文件",
+            ".exe": "可执行文件", ".dll": "DLL",
+            ".mp3": "音频", ".wav": "音频", ".ogg": "音频",
+            ".mp4": "视频", ".avi": "视频", ".mov": "视频"
+        }
+        
+        for file_path in self.matched_list:
+            if os.path.isfile(file_path):
+                file_ext = os.path.splitext(file_path)[1].lower() or "(No Extension)"
+                # Get friendly name or use extension
+                file_type = file_type_map.get(file_ext, file_ext)
+                file_type_counts[file_type] = file_type_counts.get(file_type, 0) + 1
+        
+        return file_type_counts
+        
+    def draw_pie_chart(self):
+        """Draw the pie chart based on file type data"""
+        self.figure.clear()
+        ax = self.figure.add_subplot(111)
+        
+        if not self.file_type_data:
+            ax.text(0.5, 0.5, 'No file types found', ha='center', va='center')
+            self.canvas.draw()
+            return
+        
+        labels = list(self.file_type_data.keys())
+        sizes = list(self.file_type_data.values())
+        
+        # Set Chinese font
+        import matplotlib.font_manager as fm
+        # Try different Chinese fonts that are commonly available on Windows
+        chinese_fonts = ['SimHei', 'Microsoft YaHei', 'Arial Unicode MS']
+        selected_font = None
+        for font in chinese_fonts:
+            if fm.FontProperties(family=font).get_name() == font:
+                selected_font = font
+                break
+        if selected_font:
+            plt.rcParams['font.sans-serif'] = [selected_font]
+            plt.rcParams['axes.unicode_minus'] = False  # Fix minus sign display
+        
+        # Draw pie chart with pickable wedges
+        # Hide labels by setting labels=None, we'll show them in the legend instead
+        wedges, texts, autotexts = ax.pie(
+            sizes, labels=None, autopct='%1.1f%%', startangle=90,
+            wedgeprops=dict(edgecolor='w'),
+            radius=0.8
+        )
+        
+        # Only show percentage for slices larger than 5%
+        for autotext, size in zip(autotexts, sizes):
+            if size / sum(sizes) * 100 < 5:
+                autotext.set_visible(False)
+        
+        # Add legend
+        ax.legend(wedges, labels, loc='center left', bbox_to_anchor=(1, 0.5), fontsize='small')
+        
+        # Make wedges pickable
+        for wedge in wedges:
+            wedge.set_picker(True)
+        
+        ax.axis('equal')  # Equal aspect ratio ensures that pie is drawn as a circle
+        self.figure.tight_layout()
+        self.canvas.draw()
+        
+    def on_pie_click(self, event):
+        """Handle click event on pie chart"""
+        if hasattr(event, 'artist') and isinstance(event.artist, Wedge):
+            # Get the index of the clicked wedge
+            wedge = event.artist
+            wedges = list(wedge.figure.gca().patches)
+            index = wedges.index(wedge)
+            
+            # Get the selected file type
+            selected_type = list(self.file_type_data.keys())[index]
+            
+            # File type mapping for filtering
+            file_type_map = {
+                "图片": [".jpg", ".jpeg", ".png", ".gif"],
+                "PDF": [".pdf"],
+                "Word": [".docx", ".doc"],
+                "Excel": [".xlsx", ".xls"],
+                "PPT": [".ppt", ".pptx"],
+                "文本": [".txt"],
+                "Markdown": [".md"],
+                "Rich Text": [".rtf"],
+                "Python": [".py"],
+                "Java": [".java"],
+                "C++": [".cpp"],
+                "C": [".c"],
+                "JavaScript": [".js"],
+                "HTML": [".html"],
+                "CSS": [".css"],
+                "压缩文件": [".zip", ".rar", ".7z"],
+                "可执行文件": [".exe"],
+                "DLL": [".dll"],
+                "音频": [".mp3", ".wav", ".ogg"],
+                "视频": [".mp4", ".avi", ".mov"]
+            }
+            
+            # Filter the list to show only selected file type
+            filtered_list = []
+            for file_path in self.original_matched_list:
+                if os.path.isfile(file_path):
+                    file_ext = os.path.splitext(file_path)[1].lower() or "(No Extension)"
+                    
+                    # Check if file type matches selected type
+                    if selected_type in file_type_map:
+                        if file_ext in file_type_map[selected_type]:
+                            filtered_list.append(file_path)
+                    else:
+                        # Handle unknown file types
+                        if file_ext == selected_type:
+                            filtered_list.append(file_path)
+            
+            # Update the listbox
+            self.result_listbox.clear()
+            self.result_listbox.addItems(filtered_list)
+            
+            # Update the files found count
+            objects_text = self.Search_Results_Layout.itemAtPosition(0, 2).widget()
+            objects_text.setText(f"Files found: {len(filtered_list)}")
+            
+    def reset_filter(self):
+        """Reset the filter and show all search results"""
+        # Update the listbox
+        self.result_listbox.clear()
+        self.result_listbox.addItems(self.original_matched_list)
+        
+        # Update the files found count
+        objects_text = self.Search_Results_Layout.itemAtPosition(0, 2).widget()
+        objects_text.setText(f"Files found: {len(self.original_matched_list)}")
 
         # The final action run when the UI is build, to measure time properly
         def finish():
