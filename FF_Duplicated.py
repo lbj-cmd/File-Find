@@ -488,9 +488,13 @@ class DuplicatedUI:
             logging.debug("Displaying time stats.")
 
             # Getting the creation time of the cache file which is stored separately
-            with open(FF_Files.get_metadata_file_from_cache_file(cache_file)) as time_file:
-                # Load time
-                cache_created_time = ctime(load(time_file)["c_time"])
+            cache_created_time = "Unknown"
+            try:
+                with open(FF_Files.get_metadata_file_from_cache_file(cache_file)) as time_file:
+                    # Load time
+                    cache_created_time = ctime(load(time_file)["c_time"])
+            except (FileNotFoundError, KeyError):
+                pass
 
             # Displaying infobox with time info
             FF_Additional_UI.PopUps.show_info_messagebox(
