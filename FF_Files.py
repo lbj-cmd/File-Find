@@ -128,6 +128,50 @@ GREEN_LIGHT_THEME_COLOR = "#008200"
 GREEN_DARK_THEME_COLOR = "#1ae087"
 GREY_DISABLED_COLOR = "#7f7f7f"
 
+# Bookmarks
+BOOKMARKS_FILE = os.path.join(FF_LIB_FOLDER, "bookmarks.json")
+
+
+# Bookmarks functions
+def load_bookmarks():
+    """Load bookmarks from the bookmarks.json file"""
+    try:
+        if os.path.exists(BOOKMARKS_FILE):
+            with open(BOOKMARKS_FILE, "r") as f:
+                return load(f)
+        else:
+            return []
+    except (JSONDecodeError, Exception) as e:
+        logging.error(f"Error loading bookmarks: {e}")
+        return []
+
+def save_bookmarks(bookmarks):
+    """Save bookmarks to the bookmarks.json file"""
+    try:
+        # Ensure the library folder exists
+        os.makedirs(FF_LIB_FOLDER, exist_ok=True)
+        with open(BOOKMARKS_FILE, "w") as f:
+            dump(bookmarks, f, indent=2)
+        logging.info("Bookmarks saved successfully")
+    except Exception as e:
+        logging.error(f"Error saving bookmarks: {e}")
+
+def toggle_bookmark(file_path):
+    """Toggle a bookmark for a file"""
+    bookmarks = load_bookmarks()
+    if file_path in bookmarks:
+        bookmarks.remove(file_path)
+        result = False
+    else:
+        bookmarks.append(file_path)
+        result = True
+    save_bookmarks(bookmarks)
+    return result
+
+def is_bookmarked(file_path):
+    """Check if a file is bookmarked"""
+    bookmarks = load_bookmarks()
+    return file_path in bookmarks
 
 # Remove Search cache
 def remove_cache():

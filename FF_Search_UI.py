@@ -16,9 +16,9 @@ from time import perf_counter, ctime, time
 
 # PySide6 Gui Imports
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow, QLabel, QFileDialog, \
-    QListWidget, QMenu, QWidget, QGridLayout, QHBoxLayout, QScrollArea, QSplitter, QTextEdit
+    QListWidget, QListWidgetItem, QMenu, QWidget, QGridLayout, QHBoxLayout, QScrollArea
 
 # Projects Libraries
 import FF_Additional_UI
@@ -96,43 +96,10 @@ class SearchWindow:
         self.result_area = QScrollArea(self.Search_Results_Window)
         # List widget for displaying all found files
         self.result_listbox = QListWidget(self.Search_Results_Window)
+        # Place
+        self.Search_Results_Layout.addWidget(self.result_area, 1, 0, 9, 6)
         # Place the Listbox in the area
         self.result_area.setWidget(self.result_listbox)
-        
-        # Create preview panel
-        self.preview_widget = QWidget(self.Search_Results_Window)
-        self.preview_layout = QGridLayout(self.preview_widget)
-        self.preview_widget.setLayout(self.preview_layout)
-        
-        # Preview header label
-        self.preview_header = QLabel(self.preview_widget)
-        self.preview_header.setFont(FF_Additional_UI.BOLD_QT_FONT)
-        self.preview_header.setStyleSheet("color: #333; padding-bottom: 8px;")
-        self.preview_layout.addWidget(self.preview_header, 0, 0)
-        
-        # Text preview widget
-        self.text_preview = QTextEdit(self.preview_widget)
-        self.text_preview.setReadOnly(True)
-        self.text_preview.setPlaceholderText("Select a file to preview...")
-        self.preview_layout.addWidget(self.text_preview, 1, 0)
-        
-        # Image preview widget
-        self.image_preview = QLabel(self.preview_widget)
-        self.image_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.image_preview.setStyleSheet("background-color: #f0f0f0; border: 1px solid #ccc; border-radius: 4px;")
-        self.image_preview.hide()
-        self.preview_layout.addWidget(self.image_preview, 1, 0)
-        
-        # Create splitter for上下布局
-        self.splitter = QSplitter(self.Search_Results_Window)
-        self.splitter.setOrientation(Qt.Orientation.Vertical)
-        self.splitter.addWidget(self.result_area)
-        self.splitter.addWidget(self.preview_widget)
-        # Set initial sizes - 70% top, 30% bottom
-        self.splitter.setSizes([int(self.BASE_HEIGHT * 0.7), int(self.BASE_HEIGHT * 0.3)])
-        
-        # Add splitter to layout
-        self.Search_Results_Layout.addWidget(self.splitter, 1, 0, 9, 6)
 
         # Store the time
         self.search_opened_time = time()
@@ -143,13 +110,9 @@ class SearchWindow:
             logging.debug("Displaying time stats.")
 
             # Getting the creation time of the cache file which is stored separately
-            cache_created_time = "Unknown"
-            try:
-                with open(FF_Files.get_metadata_file_from_cache_file(cache_file_path)) as time_file:
-                    # Load time
-                    cache_created_time = ctime(load(time_file)["c_time"])
-            except (FileNotFoundError, KeyError):
-                pass
+            with open(FF_Files.get_metadata_file_from_cache_file(cache_file_path)) as time_file:
+                # Load time
+                cache_created_time = ctime(load(time_file)["c_time"])
 
             search_opened_time = ctime(self.search_opened_time)
 
@@ -306,7 +269,37 @@ class SearchWindow:
             self.result_listbox.addItem("No file of directory found")
         else:
             # If there is at least one file
-            self.result_listbox.addItems(self.matched_list)
+            for file_path in self.matched_list:
+                # Check if file is bookmarked
+                bookmarked = FF_Files.is_bookmarked(file_path)
+                
+                # Create item
+                item = QListWidgetItem()
+                item.setText(file_path)
+                
+                # Set star icon
+                if bookmarked:
+                    # Try to load custom star icon, fallback to Unicode star
+                    icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_filled.svg")
+                    if os.path.exists(icon_path):
+                        icon = QIcon(icon_path)
+                    else:
+                        # Fallback to Unicode star character
+                        item.setText(f"★ {file_path}")
+                        icon = QIcon()  # No icon, using text instead
+                else:
+                    # Try to load custom star outline icon, fallback to Unicode outline star
+                    icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_empty.svg")
+                    if os.path.exists(icon_path):
+                        icon = QIcon(icon_path)
+                    else:
+                        # Fallback to Unicode star outline character
+                        item.setText(f"☆ {file_path}")
+                        icon = QIcon()  # No icon, using text instead
+                
+                item.setIcon(icon)
+                self.result_listbox.addItem(item)
+            
             # Setting the row to the first
             self.result_listbox.setCurrentRow(0)
 
@@ -337,8 +330,42 @@ class SearchWindow:
 
         # Action, user choice, on double click
         self.result_listbox.itemDoubleClicked.connect(menu_bar.double_clicking_item)
-        # Action, show preview when selection changes
-        self.result_listbox.itemSelectionChanged.connect(self.show_preview)
+        
+        # Handle star icon clicks
+        def handle_item_clicked(item):
+            # Get original file path (remove any Unicode star characters if present)
+            item_text = item.text()
+            if item_text.startswith("★ ") or item_text.startswith("☆ "):
+                file_path = item_text[2:]
+            else:
+                file_path = item_text
+            
+            # Toggle bookmark
+            new_state = FF_Files.toggle_bookmark(file_path)
+            
+            # Update icon or text
+            if new_state:
+                # Try to load custom star icon
+                icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_filled.svg")
+                if os.path.exists(icon_path):
+                    item.setText(file_path)
+                    item.setIcon(QIcon(icon_path))
+                else:
+                    # Fallback to Unicode star character
+                    item.setText(f"★ {file_path}")
+                    item.setIcon(QIcon())  # No icon, using text instead
+            else:
+                # Try to load custom star outline icon
+                icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_empty.svg")
+                if os.path.exists(icon_path):
+                    item.setText(file_path)
+                    item.setIcon(QIcon(icon_path))
+                else:
+                    # Fallback to Unicode star outline character
+                    item.setText(f"☆ {file_path}")
+                    item.setIcon(QIcon())  # No icon, using text instead
+        
+        self.result_listbox.itemClicked.connect(handle_item_clicked)
         # Mark the files that need to be marked
         menu_bar.mark_marked_files()
 
@@ -375,105 +402,3 @@ class SearchWindow:
 
         # Adding the finish function to the Qt event loop so it measures the time correctly
         QTimer.singleShot(0, finish)
-        
-    def show_preview(self):
-        """Show preview of selected file"""
-        # Hide both preview widgets first
-        self.text_preview.hide()
-        self.image_preview.hide()
-        
-        selected_items = self.result_listbox.selectedItems()
-        if not selected_items:
-            self.preview_header.setText("")
-            return
-            
-        file_path = selected_items[0].text()
-        
-        # Show file name and size in header
-        if os.path.isfile(file_path):
-            file_name = os.path.basename(file_path)
-            file_size = os.path.getsize(file_path)
-            # Format file size
-            if file_size < 1024:
-                size_str = f"{file_size} B"
-            elif file_size < 1024 * 1024:
-                size_str = f"{round(file_size / 1024, 1)} KB"
-            elif file_size < 1024 * 1024 * 1024:
-                size_str = f"{round(file_size / (1024 * 1024), 1)} MB"
-            else:
-                size_str = f"{round(file_size / (1024 * 1024 * 1024), 1)} GB"
-            self.preview_header.setText(f"{file_name} ({size_str})")
-        else:
-            self.preview_header.setText(os.path.basename(file_path))
-            self.text_preview.show()
-            self.text_preview.setText("Selected item is not a file")
-            return
-            
-        ext = os.path.splitext(file_path)[1].lower()
-        
-        # Define file extensions
-        image_extensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.tif']
-        text_extensions = ['.txt', '.py', '.cpp', '.h', '.c', '.java', '.js', '.html', '.css', '.json', '.xml']
-        
-        # Check if it's an image file
-        if ext in image_extensions:
-            self.show_image_preview(file_path)
-        # Check if it's a text file
-        elif ext in text_extensions:
-            self.show_text_preview(file_path)
-        else:
-            # For other file types
-            self.text_preview.show()
-            self.text_preview.setText(f"Preview not available for .{ext[1:]} files")
-            
-    def show_text_preview(self, file_path):
-        """Show text preview of file"""
-        try:
-            # Read only first 1000 characters to prevent UI freeze
-            with open(file_path, 'rb') as f:
-                content_bytes = f.read(1000)
-                
-            # Try UTF-8 first with error replacement
-            try:
-                content = content_bytes.decode('utf-8', errors='replace')
-                encoding = 'UTF-8'
-            except UnicodeDecodeError:
-                # Try GBK with error replacement
-                try:
-                    content = content_bytes.decode('gbk', errors='replace')
-                    encoding = 'GBK'
-                except UnicodeDecodeError:
-                    # Try UTF-16 with error replacement
-                    try:
-                        content = content_bytes.decode('utf-16', errors='replace')
-                        encoding = 'UTF-16'
-                    except UnicodeDecodeError:
-                        content = "Unable to decode file content"
-                        encoding = 'Unknown'
-            
-            self.text_preview.show()
-            self.text_preview.setText(f"Encoding: {encoding}\n\n" + content)
-            
-        except Exception as e:
-            self.text_preview.show()
-            self.text_preview.setText(f"Error reading file: {str(e)}")
-            
-    def show_image_preview(self, file_path):
-        """Show image preview of file"""
-        try:
-            pixmap = QPixmap(file_path)
-            if pixmap.isNull():
-                self.text_preview.show()
-                self.text_preview.setText("Unable to load image")
-                return
-            
-            # Scale image to fit the preview area while maintaining aspect ratio
-            preview_size = self.image_preview.size()
-            scaled_pixmap = pixmap.scaled(preview_size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            
-            self.image_preview.setPixmap(scaled_pixmap)
-            self.image_preview.show()
-            
-        except Exception as e:
-            self.text_preview.show()
-            self.text_preview.setText(f"Error loading image: {str(e)}")
