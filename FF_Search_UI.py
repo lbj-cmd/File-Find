@@ -18,7 +18,7 @@ from time import perf_counter, ctime, time
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow, QLabel, QFileDialog, \
-    QListWidget, QMenu, QWidget, QGridLayout, QHBoxLayout, QScrollArea
+    QListWidget, QListWidgetItem, QMenu, QWidget, QGridLayout, QHBoxLayout, QScrollArea
 
 # Projects Libraries
 import FF_Additional_UI
@@ -269,7 +269,37 @@ class SearchWindow:
             self.result_listbox.addItem("No file of directory found")
         else:
             # If there is at least one file
-            self.result_listbox.addItems(self.matched_list)
+            for file_path in self.matched_list:
+                # Check if file is bookmarked
+                bookmarked = FF_Files.is_bookmarked(file_path)
+                
+                # Create item
+                item = QListWidgetItem()
+                item.setText(file_path)
+                
+                # Set star icon
+                if bookmarked:
+                    # Try to load custom star icon, fallback to Unicode star
+                    icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_filled.svg")
+                    if os.path.exists(icon_path):
+                        icon = QIcon(icon_path)
+                    else:
+                        # Fallback to Unicode star character
+                        item.setText(f"★ {file_path}")
+                        icon = QIcon()  # No icon, using text instead
+                else:
+                    # Try to load custom star outline icon, fallback to Unicode outline star
+                    icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_empty.svg")
+                    if os.path.exists(icon_path):
+                        icon = QIcon(icon_path)
+                    else:
+                        # Fallback to Unicode star outline character
+                        item.setText(f"☆ {file_path}")
+                        icon = QIcon()  # No icon, using text instead
+                
+                item.setIcon(icon)
+                self.result_listbox.addItem(item)
+            
             # Setting the row to the first
             self.result_listbox.setCurrentRow(0)
 
@@ -300,6 +330,42 @@ class SearchWindow:
 
         # Action, user choice, on double click
         self.result_listbox.itemDoubleClicked.connect(menu_bar.double_clicking_item)
+        
+        # Handle star icon clicks
+        def handle_item_clicked(item):
+            # Get original file path (remove any Unicode star characters if present)
+            item_text = item.text()
+            if item_text.startswith("★ ") or item_text.startswith("☆ "):
+                file_path = item_text[2:]
+            else:
+                file_path = item_text
+            
+            # Toggle bookmark
+            new_state = FF_Files.toggle_bookmark(file_path)
+            
+            # Update icon or text
+            if new_state:
+                # Try to load custom star icon
+                icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_filled.svg")
+                if os.path.exists(icon_path):
+                    item.setText(file_path)
+                    item.setIcon(QIcon(icon_path))
+                else:
+                    # Fallback to Unicode star character
+                    item.setText(f"★ {file_path}")
+                    item.setIcon(QIcon())  # No icon, using text instead
+            else:
+                # Try to load custom star outline icon
+                icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_empty.svg")
+                if os.path.exists(icon_path):
+                    item.setText(file_path)
+                    item.setIcon(QIcon(icon_path))
+                else:
+                    # Fallback to Unicode star outline character
+                    item.setText(f"☆ {file_path}")
+                    item.setIcon(QIcon())  # No icon, using text instead
+        
+        self.result_listbox.itemClicked.connect(handle_item_clicked)
         # Mark the files that need to be marked
         menu_bar.mark_marked_files()
 
