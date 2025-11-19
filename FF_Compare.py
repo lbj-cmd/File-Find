@@ -246,13 +246,21 @@ class CompareUi:
             logging.debug("Displaying time stats.")
 
             # Getting the creation time of the cache file which is stored separately
-            with open(FF_Files.get_metadata_file_from_cache_file(cache_file)) as time_file1:
-                # Load time
-                search1_created_time = ctime(load(time_file1)["c_time"])
+            search1_created_time = "Unknown"
+            search2_created_time = "Unknown"
+            try:
+                with open(FF_Files.get_metadata_file_from_cache_file(cache_file)) as time_file1:
+                    # Load time
+                    search1_created_time = ctime(load(time_file1)["c_time"])
+            except (FileNotFoundError, KeyError):
+                pass
             # Getting the creation time of the cache file which is stored separately
-            with open(FF_Files.path_to_cache_file(
-                    compared_searches.path_of_second_search[0], -1, metadata=True)) as time_file2:
-                search2_created_time = ctime(load(time_file2)["c_time"])
+            try:
+                with open(FF_Files.path_to_cache_file(
+                        compared_searches.path_of_second_search[0], -1, metadata=True)) as time_file2:
+                    search2_created_time = ctime(load(time_file2)["c_time"])
+            except (FileNotFoundError, KeyError):
+                pass
 
             # Displaying infobox with time info
             FF_Additional_UI.PopUps.show_info_messagebox(
