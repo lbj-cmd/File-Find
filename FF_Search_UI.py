@@ -18,7 +18,14 @@ from time import perf_counter, ctime, time
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow, QLabel, QFileDialog, \
-    QListWidget, QListWidgetItem, QMenu, QWidget, QGridLayout, QHBoxLayout, QScrollArea
+    QListWidget, QMenu, QWidget, QGridLayout, QHBoxLayout, QScrollArea, \
+    QSplitter
+
+# Matplotlib Imports
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.figure import Figure
+from matplotlib.patches import Wedge
 
 # Projects Libraries
 import FF_Additional_UI
@@ -68,7 +75,8 @@ class SearchWindow:
         self.Bottom_Layout = QHBoxLayout(self.Search_Results_Window)
         self.Bottom_Layout.setContentsMargins(0, 0, 0, 0)
         # Add to main Layout
-        self.Search_Results_Layout.addLayout(self.Bottom_Layout, 10, 0, 1, 6)
+        self.Search_Results_Layout.addLayout(self.Bottom_Layout, 10, 0, 1, 8)
+
         # DON'T TRY TO USE LAYOUTS! YOU ARE JUST GOING TO END UP WASTING YOUR TIME!
         # If used File Find crashes with a 'Memory Error' and no further information.
         # I wasted several hours, trying to fix this.
@@ -96,10 +104,29 @@ class SearchWindow:
         self.result_area = QScrollArea(self.Search_Results_Window)
         # List widget for displaying all found files
         self.result_listbox = QListWidget(self.Search_Results_Window)
-        # Place
-        self.Search_Results_Layout.addWidget(self.result_area, 1, 0, 9, 6)
         # Place the Listbox in the area
         self.result_area.setWidget(self.result_listbox)
+
+        # Create a splitter to divide the window into left and right panes
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.Search_Results_Layout.addWidget(self.splitter, 1, 0, 9, 8)
+
+        # Add the list widget area to the splitter
+        self.splitter.addWidget(self.result_area)
+
+        # Create the matplotlib figure and canvas
+        self.fig = Figure(figsize=(6, 6))
+        self.canvas = FigureCanvas(self.fig)
+        self.ax = self.fig.add_subplot(111)
+
+        # Store the original matched list for filtering
+        self.original_matched_list = self.matched_list.copy()
+
+        # Add the canvas to the splitter
+        self.splitter.addWidget(self.canvas)
+
+        # Set initial sizes: 70% list, 30% chart
+        self.splitter.setSizes([int(self.BASE_WIDTH * 0.7), int(self.BASE_WIDTH * 0.3)])
 
         # Store the time
         self.search_opened_time = time()
@@ -269,37 +296,7 @@ class SearchWindow:
             self.result_listbox.addItem("No file of directory found")
         else:
             # If there is at least one file
-            for file_path in self.matched_list:
-                # Check if file is bookmarked
-                bookmarked = FF_Files.is_bookmarked(file_path)
-                
-                # Create item
-                item = QListWidgetItem()
-                item.setText(file_path)
-                
-                # Set star icon
-                if bookmarked:
-                    # Try to load custom star icon, fallback to Unicode star
-                    icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_filled.svg")
-                    if os.path.exists(icon_path):
-                        icon = QIcon(icon_path)
-                    else:
-                        # Fallback to Unicode star character
-                        item.setText(f"★ {file_path}")
-                        icon = QIcon()  # No icon, using text instead
-                else:
-                    # Try to load custom star outline icon, fallback to Unicode outline star
-                    icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_empty.svg")
-                    if os.path.exists(icon_path):
-                        icon = QIcon(icon_path)
-                    else:
-                        # Fallback to Unicode star outline character
-                        item.setText(f"☆ {file_path}")
-                        icon = QIcon()  # No icon, using text instead
-                
-                item.setIcon(icon)
-                self.result_listbox.addItem(item)
-            
+            self.result_listbox.addItems(self.matched_list)
             # Setting the row to the first
             self.result_listbox.setCurrentRow(0)
 
@@ -328,44 +325,102 @@ class SearchWindow:
         self.Search_Results_Layout.addWidget(self.result_listbox.verticalScrollBar(), 1, 0, 9, 6,
                                              Qt.AlignmentFlag.AlignRight)
 
+        # Function to calculate file types and draw the pie chart
+        def calculate_file_types():
+            if not self.matched_list:
+                return {}, [], []
+            
+            file_types = {}
+            for file_path in self.matched_list:
+                if os.path.isdir(file_path):
+                    file_type = "Folder"
+                else:
+                    _, ext = os.path.splitext(file_path)
+                    file_type = ext[1:].upper() if ext else "No Extension"
+                file_types[file_type] = file_types.get(file_type, 0) + 1
+            
+            # Sort file types by count (descending)
+            sorted_types = sorted(file_types.items(), key=lambda x: x[1], reverse=True)
+            labels = [t[0] for t in sorted_types]
+            sizes = [t[1] for t in sorted_types]
+            
+            return file_types, labels, sizes
+        
+        # Function to draw the pie chart
+        def draw_pie_chart():
+            file_types, labels, sizes = calculate_file_types()
+            
+            if not labels:
+                return
+            
+            # Clear the axis
+            self.ax.clear()
+            
+            # Set figure title
+            self.ax.set_title("File Type Distribution")
+            
+            # Create pie chart
+            wedges, texts, autotexts = self.ax.pie(
+                sizes, labels=labels, autopct='%1.1f%%',
+                startangle=90, wedgeprops={'edgecolor': 'white'}
+            )
+            
+            # Equal aspect ratio ensures that pie is drawn as a circle
+            self.ax.axis('equal')
+            
+            # Add legend
+            self.ax.legend(wedges, labels, loc="lower left", bbox_to_anchor=(-0.7, 0))
+            
+            # Draw the canvas
+            self.canvas.draw()
+            
+            # Store wedges for interaction
+            self.wedges = wedges
+            self.wedge_labels = labels
+            
+        # Function to filter list by file type
+        def filter_list_by_type(selected_type):
+            if not self.original_matched_list:
+                return
+            
+            if selected_type == "Folder":
+                filtered_list = [f for f in self.original_matched_list if os.path.isdir(f)]
+            elif selected_type == "No Extension":
+                filtered_list = [f for f in self.original_matched_list if os.path.splitext(f)[1] == ""]
+            else:
+                filtered_list = [f for f in self.original_matched_list if os.path.splitext(f)[1].lower() == f".{selected_type.lower()}"]
+            
+            # Update the list box
+            self.result_listbox.clear()
+            if not filtered_list:
+                self.result_listbox.setDisabled(True)
+                self.result_listbox.addItem(f"No {selected_type} files found")
+            else:
+                self.result_listbox.setDisabled(False)
+                self.result_listbox.addItems(filtered_list)
+                self.result_listbox.setCurrentRow(0)
+            
+            # Update the objects text
+            objects_text.setText(f"Files found: {len(filtered_list)}")
+        
+        # Function to handle pie chart click events
+        def on_pie_click(event):
+            if not hasattr(self, 'wedges') or not self.wedges:
+                return
+            
+            for i, wedge in enumerate(self.wedges):
+                if wedge.contains(event)[0]:
+                    filter_list_by_type(self.wedge_labels[i])
+                    break
+        
+        # Connect click event
+        self.canvas.mpl_connect('button_press_event', on_pie_click)
+        
+        # Draw the initial pie chart
+        draw_pie_chart()
+        
         # Action, user choice, on double click
         self.result_listbox.itemDoubleClicked.connect(menu_bar.double_clicking_item)
-        
-        # Handle star icon clicks
-        def handle_item_clicked(item):
-            # Get original file path (remove any Unicode star characters if present)
-            item_text = item.text()
-            if item_text.startswith("★ ") or item_text.startswith("☆ "):
-                file_path = item_text[2:]
-            else:
-                file_path = item_text
-            
-            # Toggle bookmark
-            new_state = FF_Files.toggle_bookmark(file_path)
-            
-            # Update icon or text
-            if new_state:
-                # Try to load custom star icon
-                icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_filled.svg")
-                if os.path.exists(icon_path):
-                    item.setText(file_path)
-                    item.setIcon(QIcon(icon_path))
-                else:
-                    # Fallback to Unicode star character
-                    item.setText(f"★ {file_path}")
-                    item.setIcon(QIcon())  # No icon, using text instead
-            else:
-                # Try to load custom star outline icon
-                icon_path = os.path.join(FF_Files.ASSETS_FOLDER, "star_empty.svg")
-                if os.path.exists(icon_path):
-                    item.setText(file_path)
-                    item.setIcon(QIcon(icon_path))
-                else:
-                    # Fallback to Unicode star outline character
-                    item.setText(f"☆ {file_path}")
-                    item.setIcon(QIcon())  # No icon, using text instead
-        
-        self.result_listbox.itemClicked.connect(handle_item_clicked)
         # Mark the files that need to be marked
         menu_bar.mark_marked_files()
 

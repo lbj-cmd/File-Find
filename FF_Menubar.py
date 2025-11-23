@@ -11,7 +11,7 @@ import hashlib
 import logging
 import os
 import subprocess
-from json import dump, load, JSONDecodeError
+from json import dump, load
 import gc
 import shutil
 from subprocess import run
@@ -55,9 +55,12 @@ class MenuBar:
         if self.cache_file_path is not None:
             # Getting the depth from the cache file's metadata brother
             try:
-                with open(FF_Files.get_metadata_file_from_cache_file(self.cache_file_path)) as depth_file:
+                metadata_file = FF_Files.get_metadata_file_from_cache_file(cache_file_path)
+                logging.debug(f"Trying to open metadata file: {metadata_file}")
+                with open(metadata_file) as depth_file:
                     self.search_depth = load(depth_file)["global_depth_limit"]
-            except (FileNotFoundError, JSONDecodeError):
+            except FileNotFoundError:
+                logging.debug(f"Metadata file not found: {metadata_file}")
                 pass
         self.matched_list = matched_list
         self.duplicated_dict = duplicated_dict
