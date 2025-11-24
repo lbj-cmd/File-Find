@@ -55,13 +55,13 @@ class MenuBar:
         if self.cache_file_path is not None:
             # Getting the depth from the cache file's metadata brother
             try:
-                metadata_file = FF_Files.get_metadata_file_from_cache_file(cache_file_path)
-                logging.debug(f"Trying to open metadata file: {metadata_file}")
-                with open(metadata_file) as depth_file:
-                    self.search_depth = load(depth_file)["global_depth_limit"]
-            except FileNotFoundError:
-                logging.debug(f"Metadata file not found: {metadata_file}")
-                pass
+                with open(FF_Files.get_metadata_file_from_cache_file(cache_file_path)) as depth_file:
+                    try:
+                        self.search_depth = load(depth_file)["global_depth_limit"]
+                    except (FileNotFoundError, KeyError, ValueError):
+                        pass
+            except (FileNotFoundError, OSError) as e:
+                logging.warning(f"Cache metadata not found or corrupted, skipping... Error: {e}")
         self.matched_list = matched_list
         self.duplicated_dict = duplicated_dict
         self.file_count_text = file_count_text
