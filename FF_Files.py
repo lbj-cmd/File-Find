@@ -153,7 +153,7 @@ def path_to_cache_file(path, depth, metadata=False):
 
 # Takes a path to a cache file and returns the path to the metadata file
 def get_metadata_file_from_cache_file(cache_file):
-    return os.path.join(CACHE_METADATA_FOLDER, os.path.basename(cache_file))
+    return os.path.join(CACHE_METADATA_FOLDER, cache_file.removeprefix(CACHED_SEARCHES_FOLDER))
 
 
 # Test if Cache should be deleted
