@@ -18,7 +18,7 @@ from time import perf_counter, ctime, time
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow, QLabel, QFileDialog, \
-    QListWidget, QMenu, QWidget, QGridLayout, QHBoxLayout, QScrollArea
+    QTreeWidget, QMenu, QWidget, QGridLayout, QHBoxLayout, QScrollArea, QTreeWidgetItem
 
 # Projects Libraries
 import FF_Additional_UI
@@ -27,6 +27,7 @@ import FF_Duplicated
 import FF_Files
 import FF_Main_UI
 import FF_Menubar
+import FF_Bookmarks
 
 
 class SearchWindow:
@@ -88,17 +89,19 @@ class SearchWindow:
         # Displaying
         self.Search_Results_Layout.addWidget(objects_text, 0, 2)
 
-        '''Creating a QScrollArea in which the QListWidget is put. This is because QListWidget.setUniformItemSizes(True)
-        allows for insane speed gains (up to 100x), but it makes all item the same size (if they are too long it will
-        cut them of) so to profit from the speed gains but at the same time not cutting of the file paths, the
-         QListWidget (takes care of vertical scrolling)
-        is put into a QScrollArea, which takes care of the horizontal scrolling.'''
+        # Replace QListWidget with QTreeWidget for multiple columns
         self.result_area = QScrollArea(self.Search_Results_Window)
-        # List widget for displaying all found files
-        self.result_listbox = QListWidget(self.Search_Results_Window)
+        # Tree widget for displaying all found files (two columns: star, path)
+        self.result_listbox = QTreeWidget(self.Search_Results_Window)
+        # Set column count and headers
+        self.result_listbox.setColumnCount(2)
+        self.result_listbox.setHeaderLabels(['', 'Path'])
+        # Adjust column widths
+        self.result_listbox.setColumnWidth(0, 30)  # Width for star column
+        self.result_listbox.setColumnWidth(1, 600)  # Width for path column
         # Place
         self.Search_Results_Layout.addWidget(self.result_area, 1, 0, 9, 6)
-        # Place the Listbox in the area
+        # Place the TreeWidget in the area
         self.result_area.setWidget(self.result_listbox)
 
         # Store the time
@@ -178,6 +181,22 @@ class SearchWindow:
 
         # Debug
         logging.info("Finished Setting up menu-bar")
+        
+        # Add bookmark toggle functionality
+        def toggle_bookmark(item, column):
+            if column == 0:  # Only handle clicks on the star column
+                file_path = item.text(1)
+                if FF_Bookmarks.bookmark_manager.is_bookmarked(file_path):
+                    # Remove bookmark
+                    FF_Bookmarks.bookmark_manager.remove_bookmark(file_path)
+                    item.setIcon(0, QIcon(os.path.join(FF_Files.ASSETS_FOLDER, "star-empty.png")))
+                else:
+                    # Add bookmark
+                    FF_Bookmarks.bookmark_manager.add_bookmark(file_path)
+                    item.setIcon(0, QIcon(os.path.join(FF_Files.ASSETS_FOLDER, "star-filled.png")))
+
+        # Connect click event to toggle bookmark
+        self.result_listbox.itemClicked.connect(toggle_bookmark)
 
         # Time stat Button
         show_time = menu_bar.generate_button(
@@ -266,24 +285,24 @@ class SearchWindow:
         # If there was no file found and the list is empty
         if not self.matched_list:
             self.result_listbox.setDisabled(True)
-            self.result_listbox.addItem("No file of directory found")
+            empty_item = QTreeWidgetItem(self.result_listbox)
+            empty_item.setText(1, "No file of directory found")
         else:
             # If there is at least one file
-            self.result_listbox.addItems(self.matched_list)
+            for file_path in self.matched_list:
+                # Create tree widget item
+                item = QTreeWidgetItem(self.result_listbox)
+                item.setText(1, file_path)
+                # Set star icon based on bookmark status
+                if FF_Bookmarks.bookmark_manager.is_bookmarked(file_path):
+                    item.setIcon(0, QIcon(os.path.join(FF_Files.ASSETS_FOLDER, "star-filled.png")))
+                else:
+                    item.setIcon(0, QIcon(os.path.join(FF_Files.ASSETS_FOLDER, "star-empty.png")))
             # Setting the row to the first
-            self.result_listbox.setCurrentRow(0)
+            self.result_listbox.setCurrentItem(self.result_listbox.topLevelItem(0))
 
-        # Improvements for a faster QListWidget
-        '''Created a QScrollArea in which the QListWidget was put. This is because QListWidget.setUniformItemSizes(True)
-            allows for insane speed gains (up to 100x), but it makes all item the same length (if they are too long it
-            will cut them of) so to profit from the speed gains but at the same time not cutting of the file paths, the
-            QListWidget (takes care of vertical scrolling) is put into a QScrollArea, which takes care of
-            the horizontal scrolling. QScrollArea.setWidgetResizable() takes care of the dynamic height,
-            the minimum size is set to 15px times the number of characters of the longest string. All scrollbars
-            except the horizontal of the scroll area are disabled, the vertical scrollbar gets overlapped onto the
-            ScrollArea in the main layout. (A bit of a dirty solution)'''
+        # Set scroll area to be resizable
         self.result_area.setWidgetResizable(True)
-        self.result_listbox.setUniformItemSizes(True)
         try:
             # Get the longest file, fails if there is no item, and then multiply by font size to get the length
             self.result_listbox.setMinimumWidth(
@@ -299,8 +318,9 @@ class SearchWindow:
                                              Qt.AlignmentFlag.AlignRight)
 
         # Action, user choice, on double click
+        # For QTreeWidget, connect itemDoubleClicked to double_clicking_item
         self.result_listbox.itemDoubleClicked.connect(menu_bar.double_clicking_item)
-        # Mark the files that need to be marked
+        # Mark the files that need to be marked (we'll need to modify this later for QTreeWidget)
         menu_bar.mark_marked_files()
 
         # The final action run when the UI is build, to measure time properly

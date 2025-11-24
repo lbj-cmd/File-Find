@@ -16,11 +16,11 @@ from time import perf_counter, time, ctime
 import gc
 
 # PySide6 Gui Imports
-from PySide6.QtGui import Qt
+from PySide6.QtGui import Qt, QIcon
 from PySide6.QtCore import QObject, Signal, QThreadPool
 from PySide6.QtWidgets import (
     QMainWindow, QFileDialog, QListWidget, QLabel, QWidget, QGridLayout, QHBoxLayout, QScrollArea,
-    QSpacerItem, QSizePolicy)
+    QSpacerItem, QSizePolicy, QTreeWidget, QTreeWidgetItem)
 
 # Projects Libraries
 import FF_Additional_UI
@@ -28,6 +28,7 @@ import FF_Files
 import FF_Main_UI
 import FF_Menubar
 import FF_Search
+import FF_Bookmarks
 
 
 # The window
@@ -92,24 +93,38 @@ class CompareUi:
         logging.debug("Setting up Added files / files only in first search listbox..")
         # Scroll Area
         self.added_files_area = QScrollArea(self.Compare_Window)
-        # List widget
-        self.added_files_listbox = QListWidget(self.Compare_Window)
+        # Tree widget for displaying all found files (two columns: star, path)
+        self.added_files_listbox = QTreeWidget(self.Compare_Window)
+        # Set column count and headers
+        self.added_files_listbox.setColumnCount(2)
+        self.added_files_listbox.setHeaderLabels(['', 'Path'])
+        # Adjust column widths
+        self.added_files_listbox.setColumnWidth(0, 30)  # Width for star column
+        self.added_files_listbox.setColumnWidth(1, 600)  # Width for path column
         self.added_files_area.setWidget(self.added_files_listbox)
         # Adding to grid
         self.Listbox_Layout.addWidget(self.added_files_area, 0, 0)
-        # Show the Listbox
+        # Show the TreeWidget
         self.added_files_listbox.show()
         # Double-Clicking Event
-        self.added_files_listbox.doubleClicked.connect(menu_bar.double_clicking_item)
+        self.added_files_listbox.itemDoubleClicked.connect(menu_bar.double_clicking_item)
         # If there were no files added and the list is empty
         if not compared_searches.files_only_in_first_search:
             self.added_files_listbox.setDisabled(True)
-            self.added_files_listbox.addItem("No file of directory found")
+            empty_item = QTreeWidgetItem(self.added_files_listbox)
+            empty_item.setText(1, "No file of directory found")
         else:
             # If there is at least one file, add all files
-            self.added_files_listbox.addItems(compared_searches.files_only_in_first_search)
+            for file_path in compared_searches.files_only_in_first_search:
+                item = QTreeWidgetItem(self.added_files_listbox)
+                item.setText(1, file_path)
+                # Set star icon based on bookmark status
+                if FF_Bookmarks.bookmark_manager.is_bookmarked(file_path):
+                    item.setIcon(0, QIcon(os.path.join(FF_Files.ASSETS_FOLDER, "star-filled.png")))
+                else:
+                    item.setIcon(0, QIcon(os.path.join(FF_Files.ASSETS_FOLDER, "star-empty.png")))
             # Setting the row to the first
-            self.added_files_listbox.setCurrentRow(0)
+            self.added_files_listbox.setCurrentItem(self.added_files_listbox.topLevelItem(0))
         # Set scrollbars and optimization
         try:
             # Get the longest file, fails if there is no item, and then multiply by font size to get the length
@@ -134,24 +149,38 @@ class CompareUi:
 
         # Scroll Area
         self.removed_files_area = QScrollArea(self.Compare_Window)
-        # List widget
-        self.removed_files_listbox = QListWidget(self.Compare_Window)
+        # Tree widget for displaying all found files (two columns: star, path)
+        self.removed_files_listbox = QTreeWidget(self.Compare_Window)
+        # Set column count and headers
+        self.removed_files_listbox.setColumnCount(2)
+        self.removed_files_listbox.setHeaderLabels(['', 'Path'])
+        # Adjust column widths
+        self.removed_files_listbox.setColumnWidth(0, 30)  # Width for star column
+        self.removed_files_listbox.setColumnWidth(1, 600)  # Width for path column
         self.removed_files_area.setWidget(self.removed_files_listbox)
         # Adding to grid
         self.Listbox_Layout.addWidget(self.removed_files_area, 0, 1)
-        # Show the Listbox
+        # Show the TreeWidget
         self.removed_files_listbox.show()
         # Double-Clicking Event
-        self.removed_files_listbox.doubleClicked.connect(menu_bar.double_clicking_item)
+        self.removed_files_listbox.itemDoubleClicked.connect(menu_bar.double_clicking_item)
         # If there were no files removed and the list is empty
         if not compared_searches.files_only_in_second_search:
             self.removed_files_listbox.setDisabled(True)
-            self.removed_files_listbox.addItem("No file of directory found")
+            empty_item = QTreeWidgetItem(self.removed_files_listbox)
+            empty_item.setText(1, "No file of directory found")
         else:
             # If there is at least one file, add all files
-            self.removed_files_listbox.addItems(compared_searches.files_only_in_second_search)
-            # Setting the row to the second
-            self.removed_files_listbox.setCurrentRow(0)
+            for file_path in compared_searches.files_only_in_second_search:
+                item = QTreeWidgetItem(self.removed_files_listbox)
+                item.setText(1, file_path)
+                # Set star icon based on bookmark status
+                if FF_Bookmarks.bookmark_manager.is_bookmarked(file_path):
+                    item.setIcon(0, QIcon(os.path.join(FF_Files.ASSETS_FOLDER, "star-filled.png")))
+                else:
+                    item.setIcon(0, QIcon(os.path.join(FF_Files.ASSETS_FOLDER, "star-empty.png")))
+            # Setting the row to the first
+            self.removed_files_listbox.setCurrentItem(self.removed_files_listbox.topLevelItem(0))
         # Set scrollbars and optimization
         try:
             # Get the longest file, fails if there is no item, and then multiply by font size to get the length

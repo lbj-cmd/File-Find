@@ -21,8 +21,8 @@ from platform import mac_ver
 
 # PySide6 Gui Imports
 from PySide6.QtCore import QThreadPool, QSize
-from PySide6.QtGui import QAction, QColor, QKeySequence, QBrush, Qt
-from PySide6.QtWidgets import QFileDialog, QListWidget, QTreeWidget, QMenu, QPushButton, QTreeWidgetItem, QApplication
+from PySide6.QtGui import QAction, QColor, QKeySequence, QBrush, Qt, QIcon
+from PySide6.QtWidgets import QFileDialog, QListWidget, QTreeWidget, QMenu, QPushButton, QTreeWidgetItem, QApplication, QInputDialog
 
 # Projects Libraries
 import FF_Additional_UI
@@ -31,6 +31,7 @@ import FF_Duplicated
 import FF_Files
 import FF_About_UI
 import FF_Settings
+import FF_Bookmarks
 
 
 # This file contains the code for the menu-bar in the search-results window,
@@ -147,7 +148,30 @@ class MenuBar:
             self.mark_file_action.setShortcut("M")
             self.tools_menu.addAction(self.mark_file_action)
 
+            # Connect bookmark signals
+            if hasattr(self.listbox, "itemClicked"):
+                self.listbox.itemClicked.connect(self.handle_star_click)
+            self.listbox.setContextMenuPolicy(Qt.CustomContextMenu)
+            self.listbox.customContextMenuRequested.connect(self.show_bookmark_context_menu)
+
             # Separator
+            self.tools_menu.addSeparator()
+
+            # Bookmark Actions
+            self.add_bookmark_action = QAction("&Add to bookmarks", self.parent)
+            self.add_bookmark_action.triggered.connect(self.add_selected_to_bookmarks)
+            self.add_bookmark_action.setShortcut("Ctrl+B")
+            self.tools_menu.addAction(self.add_bookmark_action)
+
+            self.remove_bookmark_action = QAction("&Remove from bookmarks", self.parent)
+            self.remove_bookmark_action.triggered.connect(self.remove_selected_from_bookmarks)
+            self.remove_bookmark_action.setShortcut("Ctrl+Shift+B")
+            self.tools_menu.addAction(self.remove_bookmark_action)
+
+            self.modify_bookmark_note_action = QAction("&Modify bookmark note", self.parent)
+            self.modify_bookmark_note_action.triggered.connect(self.modify_selected_bookmark_note)
+            self.modify_bookmark_note_action.setShortcut("Ctrl+Alt+B")
+            self.tools_menu.addAction(self.modify_bookmark_note_action)
             self.tools_menu.addSeparator()
 
             # File Info
@@ -1107,3 +1131,66 @@ class MenuBar:
                 self.marked_files = set(load(load_file)["marked_files"])
             for marked_file in self.marked_files:
                 self.mark_file(FF_Files.GREEN_LIGHT_THEME_COLOR, marked_file)
+
+    def add_selected_to_bookmarks(self):
+        selected_items = self.listbox.selectedItems()
+        for item in selected_items:
+            path = item.text(1)
+            if not FF_Bookmarks.bookmark_manager.is_bookmarked(path):
+                FF_Bookmarks.bookmark_manager.add_bookmark(path)
+                item.setIcon(0, QIcon.fromTheme("star", QIcon("icons/star-filled.png")))
+
+    def remove_selected_from_bookmarks(self):
+        selected_items = self.listbox.selectedItems()
+        for item in selected_items:
+            path = item.text(1)
+            if FF_Bookmarks.bookmark_manager.is_bookmarked(path):
+                FF_Bookmarks.bookmark_manager.remove_bookmark(path)
+                item.setIcon(0, QIcon.fromTheme("star-empty", QIcon("icons/star-empty.png")))
+
+    def modify_selected_bookmark_note(self):
+        selected_items = self.listbox.selectedItems()
+        if not selected_items:
+            return
+        item = selected_items[0]
+        path = item.text(1)
+        if not FF_Bookmarks.bookmark_manager.is_bookmarked(path):
+            return
+        bookmark = FF_Bookmarks.bookmark_manager.get_bookmark(path)
+        current_note = bookmark['note'] if bookmark else ''
+        note, ok = QInputDialog.getText(self.parent, "Modify Bookmark Note", "Enter new note:", text=current_note)
+        if ok and note != current_note:
+            FF_Bookmarks.bookmark_manager.update_note(path, note)
+
+    def handle_star_click(self, item, column):
+        if column != 0:
+            return
+        path = item.text(1)
+        if FF_Bookmarks.bookmark_manager.is_bookmarked(path):
+            FF_Bookmarks.bookmark_manager.remove_bookmark(path)
+            item.setIcon(0, QIcon.fromTheme("star-empty", QIcon("icons/star-empty.png")))
+        else:
+            FF_Bookmarks.bookmark_manager.add_bookmark(path)
+            item.setIcon(0, QIcon.fromTheme("star", QIcon("icons/star-filled.png")))
+
+    def show_bookmark_context_menu(self, pos):
+        item = self.listbox.itemAt(pos)
+        if not item:
+            return
+        path = item.text(1)
+        if not FF_Bookmarks.bookmark_manager.is_bookmarked(path):
+            return
+        menu = QMenu()
+        modify_note_action = menu.addAction("Modify Note")
+        remove_action = menu.addAction("Remove from Bookmarks")
+        action = menu.exec_(self.listbox.mapToGlobal(pos))
+        if action == modify_note_action:
+            bookmark = FF_Bookmarks.bookmark_manager.get_bookmark(path)
+            current_note = bookmark['note'] if bookmark else ''
+            note, ok = QInputDialog.getText(self.parent, "Modify Bookmark Note", "Enter new note:", text=current_note)
+            if ok and note != current_note:
+                FF_Bookmarks.bookmark_manager.update_note(path, note)
+        elif action == remove_action:
+            FF_Bookmarks.bookmark_manager.remove_bookmark(path)
+            item.setIcon(0, QIcon.fromTheme("star-empty", QIcon("icons/star-empty.png")))
+
