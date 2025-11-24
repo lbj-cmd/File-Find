@@ -27,6 +27,7 @@ import FF_Duplicated
 import FF_Files
 import FF_Main_UI
 import FF_Menubar
+import FF_Preview_UI
 
 
 class SearchWindow:
@@ -64,11 +65,16 @@ class SearchWindow:
         self.Search_Results_Layout.setContentsMargins(20, 20, 20, 20)
         self.Search_Results_Layout.setVerticalSpacing(20)
 
+        # Preview Panel
+        self.preview_panel = FF_Preview_UI.PreviewPanel(self.Search_Results_Window)
+        # Add to main Layout
+        self.Search_Results_Layout.addWidget(self.preview_panel, 10, 0, 1, 6)
+
         # Bottom Layout
         self.Bottom_Layout = QHBoxLayout(self.Search_Results_Window)
         self.Bottom_Layout.setContentsMargins(0, 0, 0, 0)
         # Add to main Layout
-        self.Search_Results_Layout.addLayout(self.Bottom_Layout, 10, 0, 1, 6)
+        self.Search_Results_Layout.addLayout(self.Bottom_Layout, 11, 0, 1, 6)
         # DON'T TRY TO USE LAYOUTS! YOU ARE JUST GOING TO END UP WASTING YOUR TIME!
         # If used File Find crashes with a 'Memory Error' and no further information.
         # I wasted several hours, trying to fix this.
@@ -300,8 +306,20 @@ class SearchWindow:
 
         # Action, user choice, on double click
         self.result_listbox.itemDoubleClicked.connect(menu_bar.double_clicking_item)
+        # Action, preview file on selection change
+        self.result_listbox.currentItemChanged.connect(self._on_selection_changed)
+
+    def _on_selection_changed(self, current, previous):
+        """Handle selection change in result listbox"""
+        if current:
+            file_path = current.text()
+            self.preview_panel.preview_file(file_path)
         # Mark the files that need to be marked
         menu_bar.mark_marked_files()
+
+        # Preview the first file by default
+        if self.matched_list:
+            self.preview_panel.preview_file(self.matched_list[0])
 
         # The final action run when the UI is build, to measure time properly
         def finish():
